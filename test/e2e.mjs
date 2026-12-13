@@ -414,8 +414,13 @@ async function fullMode(browser) {
       await page.getByText('Prune Options').waitFor();
       await page.getByLabel('Docker Registry', { exact: true }).selectOption('ghcr.io');
       await page.getByRole('radio', { name: 'All Unused' }).first().click();
-      await page.getByRole('button', { name: 'Save changes' }).click();
-      await page.getByText('Docker settings saved').waitFor();
+      await Promise.all([
+        page.waitForResponse(
+          (r) => r.url().includes('/api/docker/settings') && r.request().method() === 'PUT' && r.ok(),
+        ),
+        page.getByRole('button', { name: 'Save changes' }).click(),
+      ]);
+      await page.getByText('Docker settings saved').last().waitFor();
       // Add a custom registry via modal right inside Docker options
       await page.getByRole('button', { name: 'Add registry' }).click();
       const rDlg = page.locator('dialog[open]');
@@ -427,8 +432,13 @@ async function fullMode(browser) {
       await shot(page, 'full-docker-settings');
       // Reset default registry back to Docker Hub so subsequent tests use normal refs
       await page.getByLabel('Docker Registry', { exact: true }).selectOption('');
-      await page.getByRole('button', { name: 'Save changes' }).click();
-      await page.getByText('Docker settings saved').waitFor();
+      await Promise.all([
+        page.waitForResponse(
+          (r) => r.url().includes('/api/docker/settings') && r.request().method() === 'PUT' && r.ok(),
+        ),
+        page.getByRole('button', { name: 'Save changes' }).click(),
+      ]);
+      await page.getByText('Docker settings saved').last().waitFor();
 
       await page.getByRole('radio', { name: 'Automations' }).click();
       await page.getByText('Image Update Watcher').waitFor();
@@ -1029,10 +1039,7 @@ async function fullMode(browser) {
         'moved',
       );
       await page.getByRole('button', { name: 'Up one folder' }).click();
-      await page
-        .locator('section[aria-label="File browser"]')
-        .getByRole('button', { name: 'e2e-folder', exact: true })
-        .waitFor();
+      await page.getByRole('checkbox', { name: 'Select e2e-folder' }).waitFor();
       await page.getByRole('searchbox', { name: 'Search files and folders' }).fill('hello');
       await page.getByText(/2 matches for “hello”/).waitFor();
       await page.getByRole('searchbox', { name: 'Search files and folders' }).fill('');
