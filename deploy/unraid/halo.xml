@@ -2,13 +2,17 @@
 <Container version="2">
   <Name>Halo</Name>
   <Repository>aztechcorp/halo-unraid:latest</Repository>
+  <Registry>https://hub.docker.com/r/aztechcorp/halo-unraid</Registry>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
+  <Support>https://github.com/azatechcorp/Halo-Unraid/issues</Support>
+  <Project>https://github.com/azatechcorp/Halo-Unraid</Project>
   <Shell>sh</Shell>
   <Overview>Halo — a modern, responsive control surface for Unraid: live CPU/RAM/network/GPU/sensors, array and parity control, disk SMART health, Docker containers/stacks/images/networks/volumes and Community Applications installer, VM management, confined file manager with share links, incremental hard-linked backups with restore, host SSH terminal and maintenance tools, two-factor sign-in (TOTP), push alerts (ntfy, Discord, Gotify, Telegram, webhooks), syslog and notifications.</Overview>
   <Category>Tools: Status:Stable</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
-  <Icon>https://raw.githubusercontent.com/lucide-icons/lucide/main/icons/circle-dot.svg</Icon>
+  <TemplateURL>https://raw.githubusercontent.com/azatechcorp/Halo-Unraid/master/deploy/unraid/halo.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/azatechcorp/Halo-Unraid/master/public/icons/icon-512.png</Icon>
   <ExtraParams>--restart unless-stopped</ExtraParams>
   <Config Name="Web UI port" Target="8080" Default="8088" Mode="tcp" Description="Port for the Halo web interface" Type="Port" Display="always" Required="true" Mask="false">8088</Config>
   <Config Name="Unraid URL" Target="UNRAID_URL" Default="http://192.168.1.10" Description="Your server's web UI address (http or https, no trailing slash). Used for the official Unraid GraphQL API." Type="Variable" Display="always" Required="false" Mask="false">http://192.168.1.10</Config>

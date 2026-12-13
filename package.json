@@ -4,6 +4,15 @@
   "version": "2.0.0",
   "type": "module",
   "description": "Halo — a modern, hardened control surface for Unraid",
+  "license": "MIT",
+  "homepage": "https://github.com/azatechcorp/Halo-Unraid#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/azatechcorp/Halo-Unraid.git"
+  },
+  "bugs": {
+    "url": "https://github.com/azatechcorp/Halo-Unraid/issues"
+  },
   "scripts": {
     "dev": "vite",
     "server": "node --env-file-if-exists=.env server/index.mjs",

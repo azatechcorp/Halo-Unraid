@@ -37,6 +37,12 @@ COPY package.json ./
 ENV NODE_ENV=production PORT=8080 CONFIG_DIR=/config TRIVY_CACHE_DIR=/config/trivy-cache \
     HOST_PROC=/host/proc HOST_SYS=/host/sys EMHTTP_DIR=/host/emhttp BOOT_CONFIG=/host/boot-config \
     SYSLOG_FILE=/host/log/syslog LIBVIRT_DIR=/host/libvirt/qemu BACKUP_ROOTS=/mnt
+LABEL org.opencontainers.image.title="Halo" \
+      org.opencontainers.image.description="Modern, hardened web control surface for Unraid" \
+      org.opencontainers.image.url="https://github.com/azatechcorp/Halo-Unraid" \
+      org.opencontainers.image.source="https://github.com/azatechcorp/Halo-Unraid" \
+      org.opencontainers.image.documentation="https://github.com/azatechcorp/Halo-Unraid#readme" \
+      org.opencontainers.image.licenses="MIT"
 VOLUME /config
 EXPOSE 8080
 HEALTHCHECK --interval=120s --timeout=3s CMD node -e "require('http').get('http://127.0.0.1:8080/healthz',r=>process.exit(r.statusCode<400?0:1)).on('error',()=>process.exit(1))"
