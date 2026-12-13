@@ -1186,12 +1186,66 @@ export function createFakeUnraid(root, { apiKey = 'test-key' } = {}) {
         res.end(`${lines.map((l) => JSON.stringify(l)).join('\r\n')}\r\n`);
       };
       let m;
+      const parseFilters = () => {
+        const raw = u.searchParams.get('filters');
+        if (!raw) return null;
+        try {
+          const parsed = JSON.parse(raw);
+          return parsed && typeof parsed === 'object' ? parsed : null;
+        } catch {
+          return null;
+        }
+      };
+      const filterValues = (f, key) => {
+        const v = f?.[key];
+        if (!v) return [];
+        if (Array.isArray(v)) return v.map(String);
+        if (typeof v === 'object') return Object.keys(v).filter((k) => v[k]);
+        return [];
+      };
+      const matchesFilters = (f, { names = [], id = '', state = '', labels = {} } = {}) => {
+        if (!f) return true;
+        for (const lbl of filterValues(f, 'label')) {
+          const eq = lbl.indexOf('=');
+          if (eq >= 0) {
+            const k = lbl.slice(0, eq);
+            const val = lbl.slice(eq + 1);
+            if (String(labels?.[k] ?? '') !== val) return false;
+          } else if (!(lbl in (labels ?? {}))) {
+            return false;
+          }
+        }
+        const wantNames = filterValues(f, 'name');
+        if (wantNames.length > 0 && !wantNames.some((w) => names.some((n) => n.includes(w)))) {
+          return false;
+        }
+        const wantIds = filterValues(f, 'id');
+        if (wantIds.length > 0 && !wantIds.some((w) => id.startsWith(w))) {
+          return false;
+        }
+        const wantStatus = filterValues(f, 'status');
+        if (wantStatus.length > 0 && !wantStatus.includes(state)) {
+          return false;
+        }
+        return true;
+      };
 
       if (p === '/containers/json') {
+        const filters = parseFilters();
+        const showAll = ['1', 'true'].includes(u.searchParams.get('all'));
         return json(
           200,
           containers
-            .filter((c) => u.searchParams.get('all') === '1' || c.State === 'running')
+            .filter(
+              (c) =>
+                (showAll || c.State === 'running') &&
+                matchesFilters(filters, {
+                  names: (c.Names ?? []).map((n) => String(n).replace(/^\//, '')),
+                  id: c.Id ?? '',
+                  state: c.State ?? '',
+                  labels: c.Labels ?? {},
+                }),
+            )
             .map((orig) => {
               const { autoStart, update, Config, extraNetworks, ...c } = orig;
               return {
@@ -1522,7 +1576,8 @@ export function createFakeUnraid(root, { apiKey = 'test-key' } = {}) {
           Labels: {},
           ...extra,
         });
-        return json(200, [
+        const filters = parseFilters();
+        const allNets = [
           mk('netbridge', 'bridge', 'bridge', {
             IPAM: { Config: [{ Subnet: '172.17.0.0/16', Gateway: '172.17.0.1' }] },
           }),
@@ -1532,7 +1587,17 @@ export function createFakeUnraid(root, { apiKey = 'test-key' } = {}) {
             IPAM: { Config: [{ Subnet: '192.168.1.0/24', Gateway: '192.168.1.1' }] },
           }),
           ...customNetworks.map((n) => ({ ...n, Containers: {} })),
-        ]);
+        ];
+        return json(
+          200,
+          allNets.filter((n) =>
+            matchesFilters(filters, {
+              names: [n.Name ?? ''],
+              id: n.Id ?? '',
+              labels: n.Labels ?? {},
+            }),
+          ),
+        );
       }
 
       if (p === '/networks/create' && req.method === 'POST') {
@@ -1550,7 +1615,7 @@ export function createFakeUnraid(root, { apiKey = 'test-key' } = {}) {
           Created: new Date().toISOString(),
           IPAM: cfg.IPAM ?? {},
           Options: cfg.Options ?? {},
-          Labels: {},
+          Labels: cfg.Labels ?? {},
         });
         return json(201, { Id: id, Warning: '' });
       }
@@ -1564,7 +1629,16 @@ export function createFakeUnraid(root, { apiKey = 'test-key' } = {}) {
       }
 
       if (p === '/volumes' && req.method === 'GET') {
-        return json(200, { Volumes: customVolumes, Warnings: null });
+        const filters = parseFilters();
+        return json(200, {
+          Volumes: customVolumes.filter((v) =>
+            matchesFilters(filters, {
+              names: [v.Name ?? ''],
+              labels: v.Labels ?? {},
+            }),
+          ),
+          Warnings: null,
+        });
       }
 
       if (p === '/volumes/create' && req.method === 'POST') {
@@ -1574,7 +1648,7 @@ export function createFakeUnraid(root, { apiKey = 'test-key' } = {}) {
           Driver: cfg.Driver ?? 'local',
           Scope: 'local',
           Mountpoint: `/var/lib/docker/volumes/${cfg.Name}/_data`,
-          Labels: {},
+          Labels: cfg.Labels ?? {},
           CreatedAt: new Date().toISOString(),
         };
         customVolumes.push(v);
