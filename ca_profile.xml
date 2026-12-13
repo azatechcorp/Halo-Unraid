@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommunityApplications>
+  <Profile>Maintainer of Halo — a modern, hardened web control surface for Unraid 6.12 and 7.x. Support, bug reports, and feature requests are tracked on GitHub Issues.</Profile>
+  <Icon>https://raw.githubusercontent.com/azatechcorp/Halo-Unraid/master/public/icons/icon-512.png</Icon>
+  <WebPage>https://github.com/azatechcorp/Halo-Unraid</WebPage>
+</CommunityApplications>

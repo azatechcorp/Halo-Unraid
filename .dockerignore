@@ -4,6 +4,7 @@ dist
 .github
 deploy
 docs
+ca_profile.xml
 .halo-data
 .shots
 .env
