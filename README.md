@@ -1,8 +1,59 @@
-# Halo — Modern Web Control Surface for Unraid
+<div align="center">
+  <img src="public/icons/icon-512.png" alt="Halo logo" width="88" height="88" />
+  <h1>Halo</h1>
+  <p><strong>Modern, hardened web control surface for Unraid 6.12 &amp; 7.x</strong></p>
+  <p>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-38bdf8?style=flat-square" alt="MIT License" /></a>
+    <a href="https://hub.docker.com/r/aztechcorp/halo-unraid"><img src="https://img.shields.io/badge/docker-aztechcorp%2Fhalo--unraid-2496ed?style=flat-square&logo=docker&logoColor=white" alt="Docker Hub" /></a>
+    <img src="https://img.shields.io/badge/Unraid-6.12%20%7C%207.x-ff8c2f?style=flat-square" alt="Unraid 6.12 & 7.x" />
+    <img src="https://img.shields.io/badge/Node.js-20%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js 20+" />
+  </p>
+</div>
+
+<p align="center">
+  <img src="docs/screenshots/dashboard.png" alt="Halo Dashboard — live CPU, memory, ZFS ARC, network, and storage telemetry" width="100%" />
+</p>
 
 **Halo** is a zero-bloat, glassmorphic web control surface for **Unraid 6.12 & 7.x**, built with a pure Node.js HTTP/WebSocket backend and a React 19 + TypeScript + Tailwind CSS v4 frontend.
 
 It combines kernel-direct host telemetry (`/proc`, `/sys`, `emhttp`, `docker.sock`, `emhttpd.socket`, `libvirt`, `apcupsd`) with automatic fallback and dynamic field-pruning against the official Unraid GraphQL API — so it runs seamlessly with full host mounts or in pure API-only mode.
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/docker.png" alt="Docker container management with live stats and one-click updates" />
+      <br /><sub><b>Docker Containers</b> — live stats, WebUI links, console &amp; updates</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/appstore.png" alt="Unraid Community Applications Appstore and Compose Stacks" />
+      <br /><sub><b>Stacks &amp; Appstore</b> — Community Applications XML-to-Compose installer</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/array.png" alt="Unraid Array and Parity control with disk temperatures" />
+      <br /><sub><b>Array &amp; Parity</b> — parity checks, capacity breakdown &amp; drive spin control</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/files.png" alt="Confined Unraid File Manager with dual roots and share links" />
+      <br /><sub><b>File Manager</b> — dual-root explorer, permissions &amp; share links</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/vms.png" alt="KVM Virtual Machines management with PCI passthrough details" />
+      <br /><sub><b>Virtual Machines</b> — KVM controls, passthrough hardware &amp; VNC</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/dashboard-light.png" alt="Halo Dashboard in frosted glass Light Mode" />
+      <br /><sub><b>Light &amp; Dark Themes</b> — frosted glass surfaces with 4 accent palettes</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -36,7 +87,13 @@ It combines kernel-direct host telemetry (`/proc`, `/sys`, `emhttp`, `docker.soc
 Copy [.env.example](.env.example) to `.env`, set `UNRAID_URL` and `UNRAID_API_KEY`, and run:
 
 ```bash
-docker compose up -d --build
+docker compose up -d
+```
+
+To build the image locally from source instead of pulling `aztechcorp/halo-unraid:latest`:
+
+```bash
+docker build -t halo-unraid:local .
 ```
 
 For native Unraid installation via Community Applications / `dockerman`, use the template at [deploy/unraid/halo.xml](deploy/unraid/halo.xml).
