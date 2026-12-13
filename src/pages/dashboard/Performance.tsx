@@ -1092,9 +1092,11 @@ const GpuUpsColumn = memo(function GpuUpsColumn({ sys: s }: { sys?: SystemInfo }
         ) : !s.gpus.length ? (
           <div className="space-y-2">
             <Empty>
-              No GPU visible. For NVIDIA add <code className="font-mono">runtime: nvidia</code> with{' '}
-              <code className="font-mono">NVIDIA_VISIBLE_DEVICES=all</code>. GPUs passed through to
-              a VM show up when <code className="font-mono">/host/sys</code> is mounted.
+              No GPU visible. For NVIDIA add <code className="font-mono">--runtime=nvidia</code> to
+              Extra Parameters (or <code className="font-mono">runtime: nvidia</code> in Compose)
+              with <code className="font-mono">NVIDIA_VISIBLE_DEVICES=all</code>. Intel/AMD and VM
+              passthrough GPUs show up automatically when{' '}
+              <code className="font-mono">/host/sys</code> is mounted.
             </Empty>
             {s.gpuError && <p className="text-xs text-warn">{s.gpuError}</p>}
           </div>
@@ -1264,17 +1266,32 @@ const GpuUpsColumn = memo(function GpuUpsColumn({ sys: s }: { sys?: SystemInfo }
                           />
                         )}
                         {g.processes && g.processes.length > 0 && (
-                          <ul className="space-y-1 border-t border-line pt-2 text-[11px] tabular" aria-label={`${g.name} processes`}>
+                          <ul
+                            role="list"
+                            className="space-y-1 border-t border-line pt-2 text-[11px] tabular"
+                            aria-label={`${g.name} processes`}
+                          >
                             {g.processes.map((proc) => {
                               const engine = busiestEngine(proc.engines);
+                              const label = proc.container ? `${proc.name} · ${proc.container}` : proc.name;
                               return (
-                                <li key={proc.pid ?? proc.name} className="flex items-center justify-between gap-2">
-                                  <span className="min-w-0 truncate">
-                                    <span className="text-ink">{proc.name}</span>
+                                <li
+                                  key={proc.pid !== undefined ? `pid:${proc.pid}` : `cmd:${proc.name}`}
+                                  className="flex items-center justify-between gap-2"
+                                >
+                                  <span className="flex min-w-0 items-baseline" title={label}>
+                                    <span className="min-w-0 truncate">
+                                      <span className="text-ink">{proc.name}</span>
+                                      {proc.container ? (
+                                        <span className="text-subtle">
+                                          <span aria-hidden="true"> · </span>
+                                          {proc.container}
+                                        </span>
+                                      ) : null}
+                                    </span>
                                     {proc.clients && proc.clients > 1 ? (
-                                      <span className="text-subtle"> ×{proc.clients}</span>
+                                      <span className="flex-none text-subtle">&nbsp;×{proc.clients}</span>
                                     ) : null}
-                                    {proc.container ? <span className="text-subtle"> · {proc.container}</span> : null}
                                   </span>
                                   <span className="flex flex-none items-center gap-2 text-subtle">
                                     {proc.vramBytes ? <span>{bytes(proc.vramBytes, 0, false)}</span> : null}
@@ -1301,8 +1318,10 @@ const GpuUpsColumn = memo(function GpuUpsColumn({ sys: s }: { sys?: SystemInfo }
             )}
             {!s.gpuError && s.gpus.some((x) => x.probe === 'pci') && (
               <p className="mt-3 text-xs text-subtle">
-                Seen on the PCI bus without live stats — NVIDIA cards need the Nvidia Driver plugin
-                + <code className="font-mono">runtime: nvidia</code>.
+                Seen on the PCI bus without live stats — for NVIDIA install the Nvidia Driver
+                plugin, add <code className="font-mono">--runtime=nvidia</code> to Extra Parameters
+                (or <code className="font-mono">runtime: nvidia</code> in Compose), and set{' '}
+                <code className="font-mono">NVIDIA_VISIBLE_DEVICES=all</code>.
               </p>
             )}
           </div>

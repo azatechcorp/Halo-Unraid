@@ -21,6 +21,7 @@ import {
   parseDrmClients,
   parseDrmFdinfo,
   drmProcessBusy,
+  reconcileDrmProcesses,
   containerOf,
   parseDiskStats,
   parseNetDev,
@@ -335,6 +336,13 @@ try {
     ].join('\n');
     const v = parseI915GemObjects(sample);
     assert(v && v.vramTotal === 4048 * 2 ** 20 && v.vramUsed === 18116608, JSON.stringify(v));
+    const noReserved = parseI915GemObjects(
+      'local0:   use_type: 1\n  size: 1036288\n  usage: 4096\nstolen-local: total:0x1800000 bytes\n  size: 999\n  usage: 999\n',
+    );
+    assert(
+      noReserved && noReserved.vramTotal === 1036288 * 4096 && noReserved.vramUsed === 4096,
+      JSON.stringify(noReserved),
+    );
     const noBuddy = parseI915GemObjects('local0:   use_type: 1\n  size: 1036288\n  usage: 4096\n');
     assert(noBuddy && noBuddy.vramTotal === 1036288 * 4096 && noBuddy.vramUsed === 4096, JSON.stringify(noBuddy));
     assert(parseI915GemObjects('system-ttm: total:0x10 bytes\n') === null, 'integrated GPU has no local0');
@@ -353,7 +361,34 @@ try {
     assert(clients.length === 2, JSON.stringify(clients));
     assert(clients[0].command === 'Plex Transcoder' && clients[0].pid === 0 && clients[0].clientId === '4122');
     assert(clients[1].command === 'ffmpeg' && clients[1].pid === 31337 && clients[1].clientId === '77');
-    assert(parseDrmClients('') .length === 0 && parseDrmClients(null).length === 0, 'empty');
+    assert(parseDrmClients('').length === 0 && parseDrmClients(null).length === 0, 'empty');
+
+    // Older Linux kernels (Unraid 6.12 / 7.0: 7 columns; Unraid 7.1/7.2: 8 columns without id)
+    const clients612 = parseDrmClients(
+      [
+        '             command  tgid dev master a   uid      magic                                                             name',
+        '     Plex Transcoder     0 128   n    y    99          0                                                          <unset>',
+        '              ffmpeg     0 128   n    y     0          0                                                         worker 42',
+      ].join('\n'),
+    );
+    assert(
+      clients612.length === 2 &&
+        clients612[0].command === 'Plex Transcoder' &&
+        clients612[0].clientId === null &&
+        clients612[1].command === 'ffmpeg' &&
+        clients612[1].clientId === null,
+      JSON.stringify(clients612),
+    );
+    const clients66 = parseDrmClients(
+      [
+        '             command   pid dev master a   uid      magic',
+        '     Plex Transcoder     0 128   n    y    99          0',
+      ].join('\n'),
+    );
+    assert(
+      clients66.length === 1 && clients66[0].command === 'Plex Transcoder' && clients66[0].clientId === null,
+      JSON.stringify(clients66),
+    );
 
     const fd = (video, ve) =>
       parseDrmFdinfo(
@@ -377,12 +412,84 @@ try {
     assert(!a.engines.has('capacity-video'), 'capacity keys are not engines');
     assert(parseDrmFdinfo('pos:\t0\nflags:\t02\n') === null, 'non-DRM fd');
 
+    // AMD amdgpu exposes drm-resident-vram (no digit suffix) alongside drm-memory-vram; legacy 6.1 only has drm-memory-vram
+    const amdFd = parseDrmFdinfo(
+      'drm-driver:\tamdgpu\ndrm-client-id:\t34\ndrm-pdev:\t0000:03:00.0\ndrm-memory-vram:\t2048 MiB\ndrm-resident-vram:\t1453 MiB\ndrm-engine-gfx:\t5000000000 ns\n',
+    );
+    assert(amdFd && amdFd.residentBytes === 1453 * 2 ** 20 && amdFd.engines.get('gfx') === 5e9, JSON.stringify(amdFd));
+    const amdLegacy = parseDrmFdinfo(
+      'drm-driver:\tamdgpu\ndrm-client-id:\t35\ndrm-pdev:\t0000:03:00.0\ndrm-memory-vram:\t512 MiB\n',
+    );
+    assert(amdLegacy && amdLegacy.residentBytes === 512 * 2 ** 20, JSON.stringify(amdLegacy));
+
     // 10 s: video +0.6 s over 2 engines = 3%, video-enhance +0.8 s over 2 = 4%
     const b = fd(1_600_000_000, 2_800_000_000);
     const busy = drmProcessBusy({ t: 0, ...a }, { t: 10_000, ...b });
     assert(busy && busy.usage === 4 && busy.engines.video === 3 && busy.engines['video-enhance'] === 4, JSON.stringify(busy));
     assert(drmProcessBusy(null, { t: 10_000, ...b }) === null, 'first sample');
     assert(drmProcessBusy({ t: 0, ...a }, { t: 61_000, ...b }) === null, 'stale gap');
+    assert(
+      drmProcessBusy(
+        { t: 0, engines: new Map(), capacity: new Map() },
+        { t: 10_000, engines: new Map(), capacity: new Map() },
+      ) === null,
+      'empty engine map returns null instead of 0%',
+    );
+
+    // Reconciliation: mixed root (readable fdinfo) + non-root (unreadable fdinfo) keeps both rows
+    const mixed = reconcileDrmProcesses(
+      [
+        { command: 'ffmpeg', pid: 0, clientId: '10' },
+        { command: 'Plex Transcoder', pid: 0, clientId: '20' },
+      ],
+      [
+        { pid: 100, comm: 'ffmpeg', containerId: 'frigate-id', fdinfo: { clientIds: new Set(['10']), engines: new Map(), capacity: new Map(), residentBytes: 1024 } },
+        { pid: 200, comm: 'Plex Transcoder', containerId: 'plex-id', fdinfo: null },
+      ],
+    );
+    assert(
+      mixed.detailed.length === 1 &&
+        mixed.detailed[0].pid === 100 &&
+        mixed.fallback.length === 1 &&
+        mixed.fallback[0].name === 'Plex Transcoder' &&
+        mixed.fallback[0].containerId === 'plex-id',
+      JSON.stringify(mixed),
+    );
+
+    // Unrelated root process with same comm must not hide or misattribute a nobody GPU client
+    const unrelatedRoot = reconcileDrmProcesses(
+      [{ command: 'ffmpeg', pid: 0, clientId: '20' }],
+      [
+        { pid: 100, comm: 'ffmpeg', containerId: 'cpu-job', fdinfo: { clientIds: new Set(), engines: new Map(), capacity: new Map(), residentBytes: 0 } },
+        { pid: 200, comm: 'ffmpeg', containerId: 'plex-id', fdinfo: null },
+      ],
+    );
+    assert(
+      unrelatedRoot.detailed.length === 0 &&
+        unrelatedRoot.fallback.length === 1 &&
+        unrelatedRoot.fallback[0].containerId === 'plex-id',
+      JSON.stringify(unrelatedRoot),
+    );
+
+    // Pre-6.16 kernel (clientId: null) still matches readable fdinfo without duplicating fallback rows
+    const legacyKernel = reconcileDrmProcesses(
+      [
+        { command: 'ffmpeg', pid: 0, clientId: null },
+        { command: 'Plex Transcoder', pid: 0, clientId: null },
+      ],
+      [
+        { pid: 100, comm: 'ffmpeg', containerId: 'frigate-id', fdinfo: { clientIds: new Set(['99']), engines: new Map(), capacity: new Map(), residentBytes: 2048 } },
+        { pid: 200, comm: 'Plex Transcoder', containerId: 'plex-id', fdinfo: null },
+      ],
+    );
+    assert(
+      legacyKernel.detailed.length === 1 &&
+        legacyKernel.detailed[0].pid === 100 &&
+        legacyKernel.fallback.length === 1 &&
+        legacyKernel.fallback[0].name === 'Plex Transcoder' &&
+        legacyKernel.fallback[0].containerId === 'plex-id',
+      JSON.stringify(legacyKernel),
+    );
 
     const id = 'a'.repeat(64);
     assert(containerOf(`0::/docker/${id}\n`) === id, 'host view');

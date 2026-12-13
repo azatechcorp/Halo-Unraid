@@ -113,6 +113,13 @@ For native Unraid installation via Community Applications / `dockerman`, use the
 | `HALO_UNRAID_LOGIN` | `true` | Allow Unraid `root` sign-in verified against `/host/boot-config/shadow` |
 | `HALO_ADMIN_USER` / `HALO_ADMIN_PASSWORD` | *(empty)* | Optional bootstrap admin account for API-only deployments |
 | `APCUPSD` | *(empty)* | Optional `host:3551` address for `apcupsd` NIS UPS telemetry |
+| `NVIDIA_VISIBLE_DEVICES` | *(empty)* | Optional (`all` or GPU UUID) for NVIDIA telemetry — also add `--runtime=nvidia` to Extra Parameters (or `runtime: nvidia` in Compose) with the Unraid Nvidia Driver plugin installed |
+| `NVIDIA_DRIVER_CAPABILITIES` | `utility` | Optional NVIDIA runtime capabilities (`utility` is sufficient for telemetry) |
+
+### GPU Telemetry Notes
+
+- **Intel (Arc & QuickSync iGPUs) & AMD:** Live load, clocks, power, VRAM, and active client process/container names work automatically through the read-only `/host/sys` mount (no `/dev/dri` device passthrough needed). To also show per-process GPU load, busiest engine, and VRAM for non-root containers (such as Plex or Jellyfin), optionally add `--cap-add=SYS_PTRACE` to Extra Parameters.
+- **NVIDIA:** Install the Unraid **Nvidia Driver** plugin, set `NVIDIA_VISIBLE_DEVICES=all`, and add `--runtime=nvidia` to Extra Parameters (or `runtime: nvidia` in `docker-compose.yml`).
 
 ---
 
