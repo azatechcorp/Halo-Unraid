@@ -137,6 +137,18 @@ export interface NotifyState {
   recent: NotifyDelivery[];
 }
 
+/** A process holding a DRM GPU open. Load/VRAM only when Halo can read its fdinfo. */
+export interface GpuProcess {
+  pid?: number;
+  name: string;
+  container?: string | null;
+  /** Number of DRM clients sharing this name when processes cannot be told apart. */
+  clients?: number;
+  usage?: number;
+  engines?: Record<string, number>;
+  vramBytes?: number;
+}
+
 export interface GpuMetrics {
   id: string;
   index: number;
@@ -157,6 +169,8 @@ export interface GpuMetrics {
   bus: string;
   driver?: string;
   probe?: 'pci' | 'vfio';
+  /** Undefined when the source is unavailable; empty when nothing uses the GPU. */
+  processes?: GpuProcess[];
   history: number[];
 }
 

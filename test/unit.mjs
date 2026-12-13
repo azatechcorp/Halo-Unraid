@@ -18,6 +18,10 @@ import {
   parseI915EngineRuntimes,
   intelEngineBusyPct,
   parseI915GemObjects,
+  parseDrmClients,
+  parseDrmFdinfo,
+  drmProcessBusy,
+  containerOf,
   parseDiskStats,
   parseNetDev,
   computeEnergyWatts,
@@ -336,6 +340,55 @@ try {
     assert(parseI915GemObjects('system-ttm: total:0x10 bytes\n') === null, 'integrated GPU has no local0');
     assert(parseI915GemObjects('') === null && parseI915GemObjects(null) === null, 'missing debugfs');
     assert(parseI915GemObjects('local0:\n  garbage\n') === null, 'malformed');
+  });
+
+  await check('DRM client list, fdinfo and cgroup parsers attribute GPU use to processes and containers', async () => {
+    const clients = parseDrmClients(
+      [
+        '             command  tgid dev master a   uid      magic                                                             name                   id',
+        '     Plex Transcoder     0 128   n    y    99          0                                                          <unset>                 4122',
+        '              ffmpeg 31337 128   n    y     0          0                                                                                  77',
+      ].join('\n'),
+    );
+    assert(clients.length === 2, JSON.stringify(clients));
+    assert(clients[0].command === 'Plex Transcoder' && clients[0].pid === 0 && clients[0].clientId === '4122');
+    assert(clients[1].command === 'ffmpeg' && clients[1].pid === 31337 && clients[1].clientId === '77');
+    assert(parseDrmClients('') .length === 0 && parseDrmClients(null).length === 0, 'empty');
+
+    const fd = (video, ve) =>
+      parseDrmFdinfo(
+        [
+          'pos:\t0',
+          'drm-driver:\ti915',
+          'drm-client-id:\t4122',
+          'drm-pdev:\t0000:a7:00.0',
+          'drm-total-system0:\t14872 KiB',
+          'drm-resident-local0:\t24492 KiB',
+          'drm-engine-render:\t0 ns',
+          `drm-engine-video:\t${video} ns`,
+          'drm-engine-capacity-video:\t2',
+          `drm-engine-video-enhance:\t${ve} ns`,
+          'drm-engine-capacity-video-enhance:\t2',
+        ].join('\n'),
+      );
+    const a = fd(1_000_000_000, 2_000_000_000);
+    assert(a && a.clientId === '4122' && a.pdev === '0000:a7:00.0', JSON.stringify(a));
+    assert(a.residentBytes === 24492 * 1024 && a.engines.get('video') === 1e9 && a.capacity.get('video') === 2);
+    assert(!a.engines.has('capacity-video'), 'capacity keys are not engines');
+    assert(parseDrmFdinfo('pos:\t0\nflags:\t02\n') === null, 'non-DRM fd');
+
+    // 10 s: video +0.6 s over 2 engines = 3%, video-enhance +0.8 s over 2 = 4%
+    const b = fd(1_600_000_000, 2_800_000_000);
+    const busy = drmProcessBusy({ t: 0, ...a }, { t: 10_000, ...b });
+    assert(busy && busy.usage === 4 && busy.engines.video === 3 && busy.engines['video-enhance'] === 4, JSON.stringify(busy));
+    assert(drmProcessBusy(null, { t: 10_000, ...b }) === null, 'first sample');
+    assert(drmProcessBusy({ t: 0, ...a }, { t: 61_000, ...b }) === null, 'stale gap');
+
+    const id = 'a'.repeat(64);
+    assert(containerOf(`0::/docker/${id}\n`) === id, 'host view');
+    assert(containerOf(`0::/../${id}\n`) === id, 'view from inside another cgroup namespace');
+    assert(containerOf(`0::/system.slice/docker-${id}.scope\n`) === id, 'systemd driver');
+    assert(containerOf('0::/\n') === null && containerOf(null) === null, 'host process');
   });
 
   console.log('\n■ VM hardware, Disk I/O & templates');

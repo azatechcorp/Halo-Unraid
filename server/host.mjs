@@ -7,6 +7,7 @@ import { execFile } from 'node:child_process';
 import { config, p } from './config.mjs';
 import { Ring, exists, num, parseIni, readText } from './util.mjs';
 import { query } from './unraid.mjs';
+import { dockerSocketAvailable, engine } from './docker.mjs';
 
 const HISTORY_LEN = 90;
 
@@ -667,6 +668,197 @@ async function readIntelExtras(card, dev, bus, cardHwmons) {
   };
 }
 
+/* Per-process GPU clients. The DRM debugfs "clients" file (readable with Halo's existing /sys
+   mount) names every process holding the device open. Per-process engine time and memory come
+   from the standard DRM fdinfo keys (drm-engine-*, drm-resident-*), which the kernel only exposes
+   to a container granted CAP_SYS_PTRACE; without it the list is shown without load figures. */
+const drmProcPrev = new Map();
+const MAX_GPU_PROCESSES = 8;
+
+export function parseDrmClients(text) {
+  const out = [];
+  for (const line of String(text ?? '').split('\n').slice(1)) {
+    const m = line.match(/^\s*(.+?)\s+(\d+)\s+(\d+)\s+([yn])\s+([yn])\s+(\d+)\s+(\d+)(?:\s+(.*?))?\s+(\d+)\s*$/);
+    if (m) out.push({ command: m[1].trim(), pid: Number(m[2]), clientId: m[9] });
+  }
+  return out;
+}
+
+const MEM_UNITS = { '': 1, B: 1, KiB: 2 ** 10, MiB: 2 ** 20, GiB: 2 ** 30 };
+
+export function parseDrmFdinfo(text) {
+  const kv = new Map();
+  for (const line of String(text ?? '').split('\n')) {
+    const m = line.match(/^(drm-[\w-]+):\s*(.*?)\s*$/);
+    if (m) kv.set(m[1], m[2]);
+  }
+  if (!kv.has('drm-client-id')) return null;
+  const engines = new Map();
+  const capacity = new Map();
+  let residentBytes = 0;
+  for (const [key, val] of kv) {
+    let m;
+    if ((m = key.match(/^drm-engine-capacity-(.+)$/))) capacity.set(m[1], Number(val) || 1);
+    else if ((m = key.match(/^drm-engine-(.+)$/)) && /^\d+\s*ns$/.test(val)) engines.set(m[1], Number.parseInt(val, 10));
+    else if (/^drm-resident-(local|vram)\d+$/.test(key)) {
+      const mm = val.match(/^(\d+)\s*(B|KiB|MiB|GiB)?$/);
+      if (mm) residentBytes += Number(mm[1]) * MEM_UNITS[mm[2] ?? ''];
+    }
+  }
+  return { clientId: kv.get('drm-client-id'), pdev: kv.get('drm-pdev') ?? '', engines, capacity, residentBytes };
+}
+
+// Busy % per engine class between two samples of one process: Δns / (Δt × instances).
+export function drmProcessBusy(prev, cur) {
+  if (!prev || !cur) return null;
+  const dtNs = (cur.t - prev.t) * 1e6;
+  if (!(dtNs >= 1e9) || dtNs > INTEL_MAX_SAMPLE_GAP_MS * 1e6) return null;
+  const engines = {};
+  let busiest = 0;
+  for (const [name, ns] of cur.engines) {
+    const before = prev.engines.get(name);
+    if (before === undefined || ns < before) continue;
+    const pct = Math.max(0, Math.min(100, ((ns - before) / (dtNs * (cur.capacity.get(name) ?? 1))) * 100));
+    engines[name] = Math.round(pct * 10) / 10;
+    busiest = Math.max(busiest, pct);
+  }
+  return { usage: Math.round(busiest * 10) / 10, engines };
+}
+
+let containerNames = { at: 0, map: new Map() };
+async function containerNameFor(id) {
+  if (!id || !dockerSocketAvailable()) return null;
+  if (Date.now() - containerNames.at > 30_000 || !containerNames.map.has(id)) {
+    try {
+      const list = await engine('GET', '/containers/json', undefined, { timeout: 3000 });
+      containerNames = {
+        at: Date.now(),
+        map: new Map((list ?? []).map((c) => [c.Id, String(c.Names?.[0] ?? '').replace(/^\//, '')])),
+      };
+    } catch {
+      containerNames.at = Date.now();
+    }
+  }
+  return containerNames.map.get(id) || id.slice(0, 12);
+}
+
+// Sum fdinfo over a process's DRM fds for this device, de-duplicating dup()ed fds by client id.
+async function readProcessFdinfo(pid, bus) {
+  const fdDir = p.proc(String(pid), 'fd');
+  let fds;
+  try {
+    fds = await fs.readdir(fdDir);
+  } catch {
+    return null; // other processes' fds need CAP_SYS_PTRACE
+  }
+  const links = await Promise.all(fds.map((fd) => fs.readlink(`${fdDir}/${fd}`).then((l) => [fd, l]).catch(() => null)));
+  // Root can list another user's fd directory but not resolve its links without CAP_SYS_PTRACE.
+  if (fds.length > 0 && links.every((x) => x === null)) return null;
+  const drmFds = links.filter((x) => x && x[1].startsWith('/dev/dri/')).map((x) => x[0]);
+  const infos = await Promise.all(drmFds.map((fd) => readText(p.proc(String(pid), 'fdinfo', fd))));
+  const agg = { clientIds: new Set(), engines: new Map(), capacity: new Map(), residentBytes: 0 };
+  for (const info of infos.map(parseDrmFdinfo)) {
+    if (!info || agg.clientIds.has(info.clientId)) continue;
+    if (bus && info.pdev && normalizePciBus(info.pdev) !== normalizePciBus(bus)) continue;
+    agg.clientIds.add(info.clientId);
+    for (const [k, v] of info.engines) agg.engines.set(k, (agg.engines.get(k) ?? 0) + v);
+    for (const [k, v] of info.capacity) agg.capacity.set(k, v);
+    agg.residentBytes += info.residentBytes;
+  }
+  return agg;
+}
+
+// Inside Halo's PID namespace the debugfs client list reports tgid 0, so client processes are
+// located by command name (comm), which any container can read from the host /proc.
+let commIndex = { at: 0, byComm: new Map() };
+async function pidsForCommands(commands) {
+  const stale = Date.now() - commIndex.at > 30_000;
+  if (stale || [...commands].some((c) => !commIndex.byComm.has(c))) {
+    if (stale || Date.now() - commIndex.at > 5_000) {
+      const pids = (await listDir(config.hostProc)).filter((d) => /^\d+$/.test(d));
+      const comms = await Promise.all(pids.map((pid) => readTrimmed(p.proc(pid, 'comm'))));
+      const byComm = new Map();
+      pids.forEach((pid, i) => {
+        if (comms[i] === null) return;
+        if (!byComm.has(comms[i])) byComm.set(comms[i], []);
+        byComm.get(comms[i]).push(Number(pid));
+      });
+      commIndex = { at: Date.now(), byComm };
+    }
+  }
+  return [...commands].flatMap((c) => commIndex.byComm.get(c) ?? []);
+}
+
+// "0::/docker/<id>" on the host, "0::/../<id>" when read from inside another container's cgroup
+// namespace, "docker-<id>.scope" under systemd.
+export const containerOf = (cgroup) => String(cgroup ?? '').match(/\/(?:docker-)?([0-9a-f]{64})(?:\.scope)?\s*$/m)?.[1] ?? null;
+
+async function readDrmProcesses(card, bus) {
+  const debugDir = p.sys('kernel', 'debug', 'dri');
+  const text =
+    (bus ? await readText(`${debugDir}/${bus}/clients`) : null) ??
+    (await readText(`${debugDir}/${card.replace(/^card/, '')}/clients`));
+  if (text === null) return undefined; // debugfs not visible: feature unavailable
+  const clients = parseDrmClients(text);
+  if (clients.length === 0) return [];
+  const clientIds = new Set(clients.map((c) => c.clientId));
+  const commands = new Set(clients.map((c) => c.command));
+  const directPids = clients.filter((c) => c.pid > 0).map((c) => c.pid);
+  const candidates = [...new Set(directPids.length > 0 ? directPids : await pidsForCommands(commands))];
+
+  const now = Date.now();
+  const probed = await Promise.all(
+    candidates.map(async (pid) => {
+      const [comm, cgroup, fdinfo] = await Promise.all([
+        readTrimmed(p.proc(String(pid), 'comm')),
+        readText(p.proc(String(pid), 'cgroup')),
+        readProcessFdinfo(pid, bus),
+      ]);
+      return comm === null ? null : { pid, comm, containerId: containerOf(cgroup), fdinfo };
+    }),
+  );
+  const alive = probed.filter(Boolean);
+  const canSeeFds = alive.some((x) => x.fdinfo !== null);
+  const rows = [];
+
+  if (canSeeFds) {
+    // Exact: keep processes whose DRM client ids appear in this device's client list.
+    for (const x of alive) {
+      if (!x.fdinfo || ![...x.fdinfo.clientIds].some((id) => clientIds.has(id))) continue;
+      const key = `${card}:${x.pid}`;
+      const cur = { t: now, ...x.fdinfo };
+      const busy = drmProcessBusy(drmProcPrev.get(key), cur);
+      drmProcPrev.set(key, cur);
+      rows.push({
+        pid: x.pid,
+        name: x.comm,
+        container: await containerNameFor(x.containerId),
+        usage: busy?.usage,
+        engines: busy?.engines,
+        vramBytes: cur.residentBytes > 0 ? cur.residentBytes : undefined,
+      });
+    }
+    for (const key of drmProcPrev.keys()) {
+      if (key.startsWith(`${card}:`) && !rows.some((r) => key === `${card}:${r.pid}`)) drmProcPrev.delete(key);
+    }
+  } else {
+    // Names only: one row per client command; container shown when every match agrees.
+    for (const command of commands) {
+      const matches = alive.filter((x) => x.comm === command);
+      const ids = new Set(matches.map((x) => x.containerId));
+      const only = ids.size === 1 ? [...ids][0] : null;
+      rows.push({
+        name: command,
+        clients: clients.filter((c) => c.command === command).length,
+        container: only ? await containerNameFor(only) : null,
+      });
+    }
+  }
+  return rows
+    .sort((a, b) => (b.usage ?? -1) - (a.usage ?? -1) || (b.vramBytes ?? 0) - (a.vramBytes ?? 0) || a.name.localeCompare(b.name))
+    .slice(0, MAX_GPU_PROCESSES);
+}
+
 async function readAmdIntelGpus(sensors) {
   const out = [];
   const cards = (await listDir(p.sys('class', 'drm'))).sort();
@@ -759,6 +951,7 @@ async function readAmdIntelGpus(sensors) {
       encoderSessions: 0,
       bus,
       driver,
+      processes: await readDrmProcesses(card, bus),
     });
   }
   return out;

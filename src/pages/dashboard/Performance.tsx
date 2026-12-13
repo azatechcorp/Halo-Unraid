@@ -54,6 +54,21 @@ const fmtPct = (v: number) => `${Math.round(v)}%`;
 const fmtRate = (v: number) => rate(v);
 const fmtW = (w: number) => (w >= 100 ? `${Math.round(w)} W` : `${w.toFixed(1)} W`);
 
+const ENGINE_LABELS: Record<string, string> = {
+  render: '3D',
+  gfx: '3D',
+  copy: 'Copy',
+  video: 'Video',
+  'video-enhance': 'VideoEnhance',
+  compute: 'Compute',
+  dec: 'Decode',
+  enc: 'Encode',
+};
+const busiestEngine = (engines?: Record<string, number>) => {
+  const top = Object.entries(engines ?? {}).sort((a, b) => b[1] - a[1])[0];
+  return top && top[1] >= 0.5 ? ENGINE_LABELS[top[0]] ?? top[0] : null;
+};
+
 function threadFill(v: number) {
   if (v >= 90) {
     return `color-mix(in oklab, var(--danger) ${Math.round(45 + ((v - 90) / 10) * 50)}%, var(--surface-2))`;
@@ -1247,6 +1262,33 @@ const GpuUpsColumn = memo(function GpuUpsColumn({ sys: s }: { sys?: SystemInfo }
                             label={`${g.name} load history`}
                             className="mt-1"
                           />
+                        )}
+                        {g.processes && g.processes.length > 0 && (
+                          <ul className="space-y-1 border-t border-line pt-2 text-[11px] tabular" aria-label={`${g.name} processes`}>
+                            {g.processes.map((proc) => {
+                              const engine = busiestEngine(proc.engines);
+                              return (
+                                <li key={proc.pid ?? proc.name} className="flex items-center justify-between gap-2">
+                                  <span className="min-w-0 truncate">
+                                    <span className="text-ink">{proc.name}</span>
+                                    {proc.clients && proc.clients > 1 ? (
+                                      <span className="text-subtle"> ×{proc.clients}</span>
+                                    ) : null}
+                                    {proc.container ? <span className="text-subtle"> · {proc.container}</span> : null}
+                                  </span>
+                                  <span className="flex flex-none items-center gap-2 text-subtle">
+                                    {proc.vramBytes ? <span>{bytes(proc.vramBytes, 0, false)}</span> : null}
+                                    {proc.usage !== undefined ? (
+                                      <span className="font-medium text-ink">
+                                        {proc.usage < 1 && proc.usage > 0 ? '<1' : Math.round(proc.usage)}%
+                                        {engine ? <span className="font-normal text-subtle"> {engine}</span> : null}
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                </li>
+                              );
+                            })}
+                          </ul>
                         )}
                       </div>
                     )}
