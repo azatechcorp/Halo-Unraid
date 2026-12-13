@@ -1,0 +1,39 @@
+{
+  "name": "halo-unraid",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "description": "Halo — a modern, hardened control surface for Unraid",
+  "scripts": {
+    "dev": "vite",
+    "server": "node --env-file-if-exists=.env server/index.mjs",
+    "build": "vite build",
+    "start": "node --env-file-if-exists=.env server/index.mjs",
+    "preview": "vite preview --host",
+    "typecheck": "tsc --noEmit",
+    "test:api": "node test/unit.mjs",
+    "test:e2e": "node test/e2e.mjs",
+    "test": "npm run typecheck && npm run build && npm run test:api && npm run test:e2e"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "lucide-react": "^0.544.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "ssh2": "^1.17.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.13",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.0.4",
+    "playwright": "^1.55.0",
+    "tailwindcss": "^4.1.13",
+    "typescript": "^5.9.3",
+    "vite": "^7.1.7"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,34 @@
+# For Unraid's Compose Manager plugin (or any Docker host running on the Unraid server).
+services:
+  halo:
+    build: .
+    image: aztechcorp/halo-unraid:latest
+    container_name: halo
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      UNRAID_URL: "${UNRAID_URL:-http://192.168.1.10}"
+      UNRAID_API_KEY: "${UNRAID_API_KEY:-}"
+      APCUPSD: "${APCUPSD:-}"
+      HALO_ADMIN_USER: "${HALO_ADMIN_USER:-}"
+      HALO_ADMIN_PASSWORD: "${HALO_ADMIN_PASSWORD:-}"
+      NVIDIA_VISIBLE_DEVICES: "all"
+      NVIDIA_DRIVER_CAPABILITIES: "utility"
+    # Uncomment ONLY on a host with the NVIDIA container runtime installed:
+    ## runtime: nvidia
+    volumes:
+      - /mnt/cache/appdata/halo:/config
+      # Optional: mount a dedicated directory for Docker image build workspaces:
+      # - /mnt/cache/appdata/halo/builds:/builds
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /sys/fs/cgroup:/host/cgroup:ro
+      - /var/local/emhttp:/host/emhttp:ro
+      - /boot/config:/host/boot-config:ro
+      - /var/log:/host/log:ro
+      - /etc/libvirt/qemu:/host/libvirt/qemu:ro
+      - /etc/unraid-version:/host/unraid-version:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/run/emhttpd.socket:/var/run/emhttpd.socket
+      - /mnt:/mnt:rw,slave

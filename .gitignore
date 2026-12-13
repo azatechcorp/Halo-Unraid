@@ -1,0 +1,40 @@
+# Dependencies & build output
+node_modules/
+dist/
+
+# Local development & test artifacts
+.halo-data/
+.shots/
+*.tmp
+*.log
+*.log.*
+
+# Environment files & secrets (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+.ssh-master.key
+.share-secret
+.vault-key
+
+# Runtime state & caches written when CONFIG_DIR points inside the repo
+/stacks/
+/builds/
+/trivy-cache/
+/docker-config/
+/.tmp-builds/
+/users.json
+/sessions.json
+/twofactor.json
+/security.json
+/ssh.json
+/prefs.json
+/docker-settings.json
+/backups.json
+/disk-acks.json
+/file-shares.json
+/notify.json
+/autoupdate.json
+/variables.json
+/build-history.json
+/appstore-cache.json

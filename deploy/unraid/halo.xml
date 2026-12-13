@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>Halo</Name>
+  <Repository>aztechcorp/halo-unraid:latest</Repository>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Shell>sh</Shell>
+  <Overview>Halo — a modern, responsive control surface for Unraid: live CPU/RAM/network/GPU/sensors, array and parity control, disk SMART health, Docker containers/stacks/images/networks/volumes and Community Applications installer, VM management, confined file manager with share links, incremental hard-linked backups with restore, host SSH terminal and maintenance tools, two-factor sign-in (TOTP), push alerts (ntfy, Discord, Gotify, Telegram, webhooks), syslog and notifications.</Overview>
+  <Category>Tools: Status:Stable</Category>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <Icon>https://raw.githubusercontent.com/lucide-icons/lucide/main/icons/circle-dot.svg</Icon>
+  <ExtraParams>--restart unless-stopped</ExtraParams>
+  <Config Name="Web UI port" Target="8080" Default="8088" Mode="tcp" Description="Port for the Halo web interface" Type="Port" Display="always" Required="true" Mask="false">8088</Config>
+  <Config Name="Unraid URL" Target="UNRAID_URL" Default="http://192.168.1.10" Description="Your server's web UI address (http or https, no trailing slash). Used for the official Unraid GraphQL API." Type="Variable" Display="always" Required="false" Mask="false">http://192.168.1.10</Config>
+  <Config Name="Unraid API key" Target="UNRAID_API_KEY" Default="" Description="Settings → Management Access → API Keys (Unraid 7.2+; on older releases install Unraid Connect). Give it the admin role to control the array, VMs and containers." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="UPS (apcupsd)" Target="APCUPSD" Default="" Description="Optional: SERVER-IP:3551 after enabling the network server in Settings → UPS Settings" Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Seed admin username" Target="HALO_ADMIN_USER" Default="" Description="Optional: creates an initial Halo admin account on boot" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Seed admin password" Target="HALO_ADMIN_PASSWORD" Default="" Description="Password for seeded admin account (at least 10 chars, mixed classes)" Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
+  <Config Name="Appdata (/config)" Target="/config" Default="/mnt/user/appdata/halo" Mode="rw" Description="Persistent Halo users, sessions, 2FA, stacks, audit log and preferences" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/halo</Config>
+  <Config Name="Host /proc" Target="/host/proc" Default="/proc" Mode="ro" Description="CPU, RAM, ZFS ARC, network, disk I/O, processes" Type="Path" Display="advanced" Required="false" Mask="false">/proc</Config>
+  <Config Name="Host /sys" Target="/host/sys" Default="/sys" Mode="ro" Description="Sensors, fans, DRM GPUs, PCI/IOMMU/USB" Type="Path" Display="advanced" Required="false" Mask="false">/sys</Config>
+  <Config Name="Host cgroups" Target="/host/cgroup" Default="/sys/fs/cgroup" Mode="ro" Description="Low-overhead container CPU and memory stats" Type="Path" Display="advanced" Required="false" Mask="false">/sys/fs/cgroup</Config>
+  <Config Name="Host emhttp" Target="/host/emhttp" Default="/var/local/emhttp" Mode="ro" Description="Array, disks, SMART cache, shares and users" Type="Path" Display="advanced" Required="false" Mask="false">/var/local/emhttp</Config>
+  <Config Name="Host /boot/config" Target="/host/boot-config" Default="/boot/config" Mode="ro" Description="Root sign-in shadow, parity history, plugins and Unraid config" Type="Path" Display="advanced" Required="false" Mask="false">/boot/config</Config>
+  <Config Name="Host /var/log" Target="/host/log" Default="/var/log" Mode="ro" Description="System log (syslog)" Type="Path" Display="advanced" Required="false" Mask="false">/var/log</Config>
+  <Config Name="Host libvirt XML" Target="/host/libvirt/qemu" Default="/etc/libvirt/qemu" Mode="ro" Description="VM hardware definitions (vCPUs, RAM, passthrough)" Type="Path" Display="advanced" Required="false" Mask="false">/etc/libvirt/qemu</Config>
+  <Config Name="Unraid version" Target="/host/unraid-version" Default="/etc/unraid-version" Mode="ro" Description="Version string" Type="Path" Display="advanced" Required="false" Mask="false">/etc/unraid-version</Config>
+  <Config Name="Docker socket" Target="/var/run/docker.sock" Default="/var/run/docker.sock" Mode="rw" Description="Container stats, logs, console, stacks, images, networks, volumes, updates" Type="Path" Display="advanced" Required="false" Mask="false">/var/run/docker.sock</Config>
+  <Config Name="emhttpd socket" Target="/var/run/emhttpd.socket" Default="/var/run/emhttpd.socket" Mode="rw" Description="Disk spin up/down and mover control" Type="Path" Display="advanced" Required="false" Mask="false">/var/run/emhttpd.socket</Config>
+  <Config Name="Storage: /mnt" Target="/mnt" Default="/mnt" Mode="rw,slave" Description="Shares, disks and pools for the file manager and backup snapshots" Type="Path" Display="advanced" Required="false" Mask="false">/mnt</Config>
+  <Config Name="File manager locations" Target="FILE_ROOTS" Default="Shares=/mnt/user,All storage=/mnt" Description="Name=path pairs, comma separated" Type="Variable" Display="advanced" Required="false" Mask="false">Shares=/mnt/user,All storage=/mnt</Config>
+  <Config Name="Owner for new files" Target="FILE_OWNER" Default="99:100" Description="uid:gid given to uploaded/created files (Unraid default nobody:users)" Type="Variable" Display="advanced" Required="false" Mask="false">99:100</Config>
+  <Config Name="Alert check interval (ms)" Target="NOTIFY_INTERVAL_MS" Default="30000" Description="How often push-notification rules are evaluated" Type="Variable" Display="advanced" Required="false" Mask="false">30000</Config>
+  <Config Name="Behind a reverse proxy" Target="TRUST_PROXY" Default="false" Description="true = use X-Forwarded-For for client addresses when Halo is only reachable behind your proxy" Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+</Container>
