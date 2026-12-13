@@ -3,6 +3,7 @@
   <h1>Halo</h1>
   <p><strong>Modern, hardened web control surface for Unraid 6.12 &amp; 7.x</strong></p>
   <p>
+    <a href="https://github.com/azatechcorp/Halo-Unraid/actions/workflows/ci.yml"><img src="https://github.com/azatechcorp/Halo-Unraid/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-38bdf8?style=flat-square" alt="MIT License" /></a>
     <a href="https://hub.docker.com/r/aztechcorp/halo-unraid"><img src="https://img.shields.io/badge/docker-aztechcorp%2Fhalo--unraid-2496ed?style=flat-square&logo=docker&logoColor=white" alt="Docker Hub" /></a>
     <img src="https://img.shields.io/badge/Unraid-6.12%20%7C%207.x-ff8c2f?style=flat-square" alt="Unraid 6.12 & 7.x" />
