@@ -37,6 +37,7 @@ export function Modal({
   const descId = useId();
   const returnFocus = useRef<Element | null>(null);
   const backdropDown = useRef(false);
+  const programmaticClosesRef = useRef(0);
   const unmountTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [mounted, setMounted] = useState(open);
   if (open && !mounted) setMounted(true);
@@ -62,6 +63,7 @@ export function Modal({
 
     if (reduce || supportsTopLayerTransition) {
       d.returnValue = '';
+      programmaticClosesRef.current++;
       d.close();
       restoreFocus();
       return;
@@ -80,6 +82,7 @@ export function Modal({
       if (finished) return;
       cleanup();
       dialog.returnValue = '';
+      programmaticClosesRef.current++;
       dialog.close();
       restoreFocus();
     };
@@ -148,6 +151,12 @@ export function Modal({
   const handleNativeClose = () => {
     const d = ref.current;
     if (d) d.returnValue = '';
+    if (programmaticClosesRef.current > 0) {
+      programmaticClosesRef.current--;
+      if (!openRef.current) scheduleUnmount();
+      return;
+    }
+    if (d?.open) return;
     if (openRef.current) {
       restoreFocus();
       if (dismissible) onClose();

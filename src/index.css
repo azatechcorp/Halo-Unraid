@@ -1306,6 +1306,7 @@
   }
   @supports (overlay: auto) and (transition-behavior: allow-discrete) {
     .dialog {
+      pointer-events: none;
       opacity: 0;
       scale: 0.95;
       translate: 0 10px;
@@ -1318,6 +1319,7 @@
       transition-behavior: allow-discrete;
     }
     .dialog[open] {
+      pointer-events: auto;
       opacity: 1;
       scale: 1;
       translate: 0 0;
@@ -1330,6 +1332,7 @@
       }
     }
     .dialog::backdrop {
+      pointer-events: none;
       background: rgb(4 4 10 / 0);
       backdrop-filter: blur(0px);
       transition:
@@ -1340,6 +1343,7 @@
       transition-behavior: allow-discrete;
     }
     .dialog[open]::backdrop {
+      pointer-events: auto;
       background: rgb(4 4 10 / 0.55);
       backdrop-filter: blur(calc(var(--blur) * 0.35));
     }
