@@ -70,8 +70,7 @@ export async function startAll({
     UNRAID_URL: `http://127.0.0.1:${gqlPort}`,
     UNRAID_API_KEY: 'test-key',
     SAMPLE_MS: '1000',
-    HOST_PROC:
-      mode === 'full' ? (fs.existsSync('/proc/stat') ? '/proc' : path.join(root, 'proc')) : none,
+    HOST_PROC: mode === 'full' ? path.join(root, 'proc') : none,
     HOST_SYS: mode === 'full' ? path.join(root, 'sys') : none,
     EMHTTP_DIR: mode === 'full' ? path.join(root, 'emhttp') : none,
     BOOT_CONFIG: mode === 'full' ? path.join(root, 'boot-config') : none,

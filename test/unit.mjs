@@ -962,16 +962,17 @@ try {
       mode: '0755',
     });
     assert(topDeny.status === 400);
+    const canChownAny = process.platform === 'win32' || process.getuid?.() === 0;
     const ok = await call('root', 'POST', '/api/files/permissions', {
       root: 'shares',
       paths: ['appdata/nextcloud'],
       mode: '0755',
       fileMode: '0644',
-      uid: 99,
-      gid: 100,
+      uid: canChownAny ? 99 : process.getuid(),
+      gid: canChownAny ? 100 : process.getgid(),
       recursive: true,
     });
-    assert(ok.status === 200 && ok.data.updated >= 2);
+    assert(ok.status === 200 && ok.data.updated >= 2, `permissions: ${ok.status} ${JSON.stringify(ok.data)}`);
   });
 
   await check('public share links: nonce CSP, folder zip, password unlock cookie scoping + HMAC tamper guard + cap + revoke', async () => {
@@ -3179,6 +3180,7 @@ try {
     );
 
     // Symlink inside /mnt pointing into CONFIG_DIR must be rejected by File Manager
+    fs.mkdirSync(path.join(mnt, 'user', 'docs'), { recursive: true });
     const cfgLink = path.join(mnt, 'user', 'docs', 'cfg-escape');
     if (trySymlink(cfgDir, cfgLink)) {
       try {
