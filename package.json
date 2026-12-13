@@ -1,7 +1,7 @@
 {
   "name": "halo-unraid",
   "private": true,
-  "version": "2.0.2",
+  "version": "2.0.3",
   "type": "module",
   "description": "Halo — a modern, hardened control surface for Unraid",
   "license": "MIT",
