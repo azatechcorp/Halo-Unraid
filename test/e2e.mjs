@@ -1029,6 +1029,10 @@ async function fullMode(browser) {
         'moved',
       );
       await page.getByRole('button', { name: 'Up one folder' }).click();
+      await page
+        .locator('section[aria-label="File browser"]')
+        .getByRole('button', { name: 'e2e-folder', exact: true })
+        .waitFor();
       await page.getByRole('searchbox', { name: 'Search files and folders' }).fill('hello');
       await page.getByText(/2 matches for “hello”/).waitFor();
       await page.getByRole('searchbox', { name: 'Search files and folders' }).fill('');
