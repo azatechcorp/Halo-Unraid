@@ -15,6 +15,9 @@ import {
   parseNvidiaCsv,
   parsePciDisplay,
   mergeGpus,
+  parseI915EngineRuntimes,
+  intelEngineBusyPct,
+  parseI915GemObjects,
   parseDiskStats,
   parseNetDev,
   computeEnergyWatts,
@@ -276,6 +279,63 @@ try {
     assert(merged[1].id === 'nvidia-1' && merged[1].name === 'NVIDIA T400 4GB');
     assert(merged[2].id === 'card0' && merged[2].clockMhz === 300 && !merged[2].probe);
     assert(merged[3].id === 'pci-0000:08:00.0' && merged[3].probe === 'vfio');
+  });
+
+  await check('Intel engine runtimes parse from i915_engine_info and yield per-class busy %', async () => {
+    const info = (rt) =>
+      [
+        'GT awake? yes [1], 12ms',
+        'rcs0',
+        '\tHangcheck: 0 ms ago',
+        `\tRuntime: ${rt.rcs0}ms`,
+        '\tForcewake: 0 domains, 0 active',
+        '\t\tmax_busywait_duration_ns: 8000 [default 8000]',
+        'vcs0',
+        `\tRuntime: ${rt.vcs0}ms`,
+        'vcs1',
+        `\tRuntime: ${rt.vcs1}ms`,
+        'vecs0',
+        `\tRuntime: ${rt.vecs0}ms`,
+        'vecs1',
+        `\tRuntime: ${rt.vecs1}ms`,
+      ].join('\n');
+    const a = parseI915EngineRuntimes(info({ rcs0: 0, vcs0: 1000, vcs1: 50, vecs0: 2000, vecs1: 0 }));
+    assert(a && a.size === 5 && a.get('vecs0') === 2000, JSON.stringify(a && [...a]));
+    assert(parseI915EngineRuntimes('') === null && parseI915EngineRuntimes(null) === null, 'missing debugfs');
+    const b = parseI915EngineRuntimes(info({ rcs0: 0, vcs0: 1600, vcs1: 50, vecs0: 2800, vecs1: 0 }));
+    // 10 s window: vcs class (600+0)/(10000*2)=3%, vecs class (800+0)/(10000*2)=4% -> busiest 4%
+    const busy = intelEngineBusyPct({ t: 0, engines: a }, { t: 10_000, engines: b });
+    assert(Math.abs(busy - 4) < 1e-9, `got ${busy}`);
+    assert(intelEngineBusyPct(null, { t: 10_000, engines: b }) === null, 'first sample must be unknown');
+    assert(intelEngineBusyPct({ t: 0, engines: b }, { t: 10_000, engines: a }) === null, 'counter reset');
+    assert(intelEngineBusyPct({ t: 0, engines: a }, { t: 200, engines: b }) === null, 'interval too short');
+    assert(intelEngineBusyPct({ t: 0, engines: a }, { t: 61_000, engines: b }) === null, 'stale gap rebaselines');
+    const full = parseI915EngineRuntimes(info({ rcs0: 20_000, vcs0: 1000, vcs1: 50, vecs0: 2000, vecs1: 0 }));
+    assert(intelEngineBusyPct({ t: 0, engines: a }, { t: 10_000, engines: full }) === 100, 'clamps to 100');
+  });
+
+  await check('parseI915GemObjects reads Intel discrete VRAM from the debugfs local0 region', async () => {
+    const sample = [
+      '7 shrinkable [0 free] objects, 28672 bytes',
+      'system-ttm: total:0x0000003ee3d65000 bytes',
+      'local0:   use_type: 1',
+      '  use_tt: 0',
+      '  size: 1036288',
+      '  usage: 18116608',
+      'default_page_size: 64KiB',
+      'visible_avail: 238MiB',
+      'chunk_size: 4KiB, total: 4048MiB, free: 4030MiB, clear_free: 0MiB',
+      'order-18 free:     2048 MiB, blocks: 2',
+      'reserved:',
+      'stolen-local: total:0x0000000001800000 bytes',
+    ].join('\n');
+    const v = parseI915GemObjects(sample);
+    assert(v && v.vramTotal === 4048 * 2 ** 20 && v.vramUsed === 18116608, JSON.stringify(v));
+    const noBuddy = parseI915GemObjects('local0:   use_type: 1\n  size: 1036288\n  usage: 4096\n');
+    assert(noBuddy && noBuddy.vramTotal === 1036288 * 4096 && noBuddy.vramUsed === 4096, JSON.stringify(noBuddy));
+    assert(parseI915GemObjects('system-ttm: total:0x10 bytes\n') === null, 'integrated GPU has no local0');
+    assert(parseI915GemObjects('') === null && parseI915GemObjects(null) === null, 'missing debugfs');
+    assert(parseI915GemObjects('local0:\n  garbage\n') === null, 'malformed');
   });
 
   console.log('\n■ VM hardware, Disk I/O & templates');

@@ -559,6 +559,114 @@ const attachGpuHistory = (gpu) => ({
   history: state.gpuHist.get(gpu.id)?.values ?? [],
 });
 
+/* Intel i915 has no gpu_busy_percent. Its debugfs i915_engine_info carries a cumulative
+   per-engine "Runtime: <ms>" (the same counters DRM fdinfo aggregates), so load is derived from
+   deltas: each engine class (rcs/bcs/vcs/vecs/ccs) is averaged over its instances, like
+   intel_gpu_top, and the busiest class is reported. */
+const intelPrev = new Map();
+const INTEL_MAX_SAMPLE_GAP_MS = 60_000;
+
+export function parseI915EngineRuntimes(text) {
+  const out = new Map();
+  let engine = null;
+  for (const line of String(text ?? '').split('\n')) {
+    const name = line.match(/^([a-z]+\d+)\s*$/);
+    if (name) {
+      engine = name[1];
+      continue;
+    }
+    const rt = engine && line.match(/^\s+Runtime:\s*(\d+)\s*ms\b/);
+    if (rt) {
+      out.set(engine, Number(rt[1]));
+      engine = null;
+    }
+  }
+  return out.size > 0 ? out : null;
+}
+
+export function intelEngineBusyPct(prev, cur) {
+  if (!prev?.engines || !cur?.engines) return null;
+  const dt = cur.t - prev.t;
+  if (!(dt >= 1000) || dt > INTEL_MAX_SAMPLE_GAP_MS) return null;
+  const classes = new Map();
+  for (const [engine, ms] of cur.engines) {
+    const before = prev.engines.get(engine);
+    if (before === undefined) continue;
+    const delta = ms - before;
+    if (delta < 0) return null; // counters reset (driver reload)
+    const cls = engine.replace(/\d+$/, '');
+    const c = classes.get(cls) ?? { sum: 0, n: 0 };
+    c.sum += delta;
+    c.n += 1;
+    classes.set(cls, c);
+  }
+  if (classes.size === 0) return null;
+  let busiest = 0;
+  for (const { sum, n } of classes.values()) busiest = Math.max(busiest, sum / (dt * n));
+  return Math.max(0, Math.min(100, busiest * 100));
+}
+
+// i915 debugfs i915_gem_objects: "local0:" block holds TTM size (pages), usage (bytes)
+// and a drm_buddy summary "chunk_size: 4KiB, total: 4048MiB, free: 4030MiB".
+export function parseI915GemObjects(text) {
+  const lines = String(text ?? '').split('\n');
+  const start = lines.findIndex((l) => /^local0:/.test(l));
+  if (start < 0) return null;
+  const block = [];
+  for (let i = start; i < lines.length; i++) {
+    if (i > start && /^(system-ttm|stolen-|local\d+|reserved):/.test(lines[i])) break;
+    block.push(lines[i]);
+  }
+  const text0 = block.join('\n');
+  const unit = { KiB: 2 ** 10, MiB: 2 ** 20, GiB: 2 ** 30 };
+  const buddy = text0.match(/\btotal:\s*(\d+)\s*(KiB|MiB|GiB),\s*free:\s*(\d+)\s*(KiB|MiB|GiB)/);
+  const usage = text0.match(/^\s*usage:\s*(\d+)\s*$/m);
+  const pages = text0.match(/^\s*size:\s*(\d+)\s*$/m);
+  const vramTotal = buddy ? Number(buddy[1]) * unit[buddy[2]] : pages ? Number(pages[1]) * 4096 : 0;
+  const vramUsed = usage
+    ? Number(usage[1])
+    : buddy
+      ? vramTotal - Number(buddy[3]) * unit[buddy[4]]
+      : 0;
+  if (!(vramTotal > 0) || !(vramUsed >= 0) || vramUsed > vramTotal) return null;
+  return { vramTotal, vramUsed };
+}
+
+async function readIntelExtras(card, dev, bus, cardHwmons) {
+  const hw = cardHwmons[0] ? `${dev}/hwmon/${cardHwmons[0]}` : null;
+  const debugDir = p.sys('kernel', 'debug', 'dri');
+  // debugfs is per PCI address on newer kernels and per DRM minor on older ones.
+  const dbg = async (file) =>
+    (bus ? await readText(`${debugDir}/${bus}/${file}`) : null) ??
+    (await readText(`${debugDir}/${card.replace(/^card/, '')}/${file}`));
+  const [energy, pMax, engineInfo, gemObjects] = await Promise.all([
+    hw ? readTrimmed(`${hw}/energy1_input`) : null,
+    hw ? readTrimmed(`${hw}/power1_max`) : null,
+    dbg('i915_engine_info'),
+    dbg('i915_gem_objects'),
+  ]);
+  const cur = {
+    t: Date.now(),
+    engines: parseI915EngineRuntimes(engineInfo),
+    energyUj: energy !== null ? num(energy, NaN) : NaN,
+  };
+  // Counters are only sampled while someone is watching; after a long gap the delta would be
+  // a stale average rather than live load, so start a fresh baseline instead.
+  const last = intelPrev.get(card);
+  const prev = last && cur.t - last.t <= INTEL_MAX_SAMPLE_GAP_MS ? last : null;
+  intelPrev.set(card, cur);
+  // i915/xe hwmon expose only a cumulative energy counter (µJ), no power*_input.
+  const energyMap = (x) => (Number.isFinite(x?.energyUj) ? new Map([['gpu', { uj: x.energyUj }]]) : null);
+  const watts = prev ? computeEnergyWatts(energyMap(prev), energyMap(cur), (cur.t - prev.t) / 1000) : null;
+  const limit = num(pMax, 0) / 1e6;
+  return {
+    busy: intelEngineBusyPct(prev, cur),
+    powerW: watts !== null ? Math.round(watts * 10) / 10 : null,
+    powerLimitW: limit > 0 ? limit : undefined,
+    vram: parseI915GemObjects(gemObjects),
+  };
+}
+
 async function readAmdIntelGpus(sensors) {
   const out = [];
   const cards = (await listDir(p.sys('class', 'drm'))).sort();
@@ -567,6 +675,14 @@ async function readAmdIntelGpus(sensors) {
     const dev = p.sys('class', 'drm', card, 'device');
     const vendor = (await readTrimmed(`${dev}/vendor`))?.toLowerCase();
     if (!vendor || vendor === '0x10de') continue;
+
+    // Read the actual GT frequency (0 while in RC6) before anything else: reading the
+    // requested-frequency files briefly wakes an idle Intel GT and would skew it.
+    const [actFreqA, actFreqB, actFreqC] = await Promise.all([
+      readTrimmed(p.sys('class', 'drm', card, 'gt_act_freq_mhz')),
+      readTrimmed(p.sys('class', 'drm', card, 'gt', 'gt0', 'rps_act_freq_mhz')),
+      readTrimmed(`${dev}/tile0/gt0/freq0/act_freq`),
+    ]);
 
     const [
       busy,
@@ -596,7 +712,7 @@ async function readAmdIntelGpus(sensors) {
       listDir(`${dev}/hwmon`),
     ]);
 
-    const curFreqRaw = curFreqA ?? curFreqB ?? curFreqC;
+    const curFreqRaw = actFreqA ?? actFreqB ?? actFreqC ?? curFreqA ?? curFreqB ?? curFreqC;
     const maxFreqRaw = maxFreqA ?? maxFreqB ?? maxFreqC;
     const clockMhz = curFreqRaw !== null ? num(curFreqRaw, 0) : undefined;
     const maxClockMhz = maxFreqRaw !== null ? num(maxFreqRaw, 0) : 0;
@@ -618,8 +734,10 @@ async function readAmdIntelGpus(sensors) {
       (hwSet.size > 0 ? sensors.find((s) => hwSet.has(s.hwmon) && s.unit === 'W') : null) ??
       sensors.find((s) => chipPattern.test(s.chip) && s.unit === 'W');
 
-    const usage = busy !== null ? num(busy) : 0;
-    if (busy !== null) {
+    const intel = isIntel ? await readIntelExtras(card, dev, bus, cardHwmons) : null;
+    const busyPct = busy !== null ? num(busy) : intel?.busy ?? null;
+    const usage = busyPct !== null ? Math.round(busyPct * 10) / 10 : 0;
+    if (busyPct !== null) {
       if (!state.gpuHist.has(card)) state.gpuHist.set(card, new Ring(HISTORY_LEN));
       state.gpuHist.get(card).push(usage);
     }
@@ -630,14 +748,14 @@ async function readAmdIntelGpus(sensors) {
       name: isAmd ? 'AMD Radeon GPU' : isIntel ? 'Intel Graphics' : 'GPU',
       vendor: isAmd ? 'AMD' : isIntel ? 'Intel' : '',
       usage,
-      hasUsage: busy !== null,
+      hasUsage: busyPct !== null,
       clockMhz,
       maxClockMhz: maxClockMhz || undefined,
-      vramUsed: num(vuRaw),
-      vramTotal: num(vtRaw),
+      vramUsed: num(vuRaw) || intel?.vram?.vramUsed || 0,
+      vramTotal: num(vtRaw) || intel?.vram?.vramTotal || 0,
       temp: tempSensor?.value ?? 0,
-      powerW: powerSensor?.value ?? 0,
-      powerLimitW: powerSensor?.max || undefined,
+      powerW: powerSensor?.value ?? intel?.powerW ?? 0,
+      powerLimitW: intel?.powerLimitW ?? (powerSensor?.max || undefined),
       encoderSessions: 0,
       bus,
       driver,
