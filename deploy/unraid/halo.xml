@@ -4,15 +4,22 @@
   <Repository>aztechcorp/halo-unraid:latest</Repository>
   <Registry>https://hub.docker.com/r/aztechcorp/halo-unraid</Registry>
   <Network>bridge</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
   <Privileged>false</Privileged>
   <Support>https://github.com/azatechcorp/Halo-Unraid/issues</Support>
   <Project>https://github.com/azatechcorp/Halo-Unraid</Project>
-  <Shell>sh</Shell>
-  <Overview>Halo — a modern, responsive control surface for Unraid: live CPU/RAM/network/GPU/sensors, array and parity control, disk SMART health, Docker containers/stacks/images/networks/volumes and Community Applications installer, VM management, confined file manager with share links, incremental hard-linked backups with restore, host SSH terminal and maintenance tools, two-factor sign-in (TOTP), push alerts (ntfy, Discord, Gotify, Telegram, webhooks), syslog and notifications.</Overview>
-  <Category>Tools: Status:Stable</Category>
+  <Overview>Halo — a modern, hardened web control surface for Unraid 6.12 &amp; 7.x with live host/GPU telemetry, Docker &amp; Compose stacks, VMs, Array/Parity &amp; SMART health, ZFS, File Manager, incremental backups, host SSH terminal, and TOTP 2FA.</Overview>
+  <Description>Halo is a fast, responsive web control surface for Unraid 6.12 and 7.x combining kernel-direct telemetry (/proc, /sys, emhttp, docker.sock, emhttpd.socket, libvirt, apcupsd) with automatic fallback to the official Unraid GraphQL API. Features include a customizable live dashboard (CPU, RAM, ZFS ARC, NVIDIA/DRM/VFIO GPUs, network, disk I/O, UPS), Docker container/stack/image/network/volume management with interactive xterm.js consoles and Community Applications XML-to-Compose installs, KVM VM controls, array/parity and SMART monitoring, dual-root confined File Manager with expiring public share links, incremental hard-linked snapshot backups, interactive host SSH terminal, multi-user RBAC with TOTP two-factor authentication, and push alerts (ntfy, Discord, Gotify, Telegram, webhooks).</Description>
+  <Category>Tools:System Status:Stable</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/azatechcorp/Halo-Unraid/master/deploy/unraid/halo.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/azatechcorp/Halo-Unraid/master/public/icons/icon-512.png</Icon>
+  <Screenshot>https://raw.githubusercontent.com/azatechcorp/Halo-Unraid/master/docs/screenshots/dashboard.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/azatechcorp/Halo-Unraid/master/docs/screenshots/docker.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/azatechcorp/Halo-Unraid/master/docs/screenshots/appstore.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/azatechcorp/Halo-Unraid/master/docs/screenshots/array.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/azatechcorp/Halo-Unraid/master/docs/screenshots/files.png</Screenshot>
   <ExtraParams>--restart unless-stopped</ExtraParams>
   <Config Name="Web UI port" Target="8080" Default="8088" Mode="tcp" Description="Port for the Halo web interface" Type="Port" Display="always" Required="true" Mask="false">8088</Config>
   <Config Name="Unraid URL" Target="UNRAID_URL" Default="http://192.168.1.10" Description="Your server's web UI address (http or https, no trailing slash). Used for the official Unraid GraphQL API." Type="Variable" Display="always" Required="false" Mask="false">http://192.168.1.10</Config>
